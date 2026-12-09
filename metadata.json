@@ -1,0 +1,6 @@
+{
+  "name": "CLINIC CONTROL AI",
+  "description": "Inteligencia que simplifica la gestión de tu centro de salud. Plataforma integral multilingüe de administración sanitaria, agenda, pacientes, finanzas y asistente clínico con IA.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
