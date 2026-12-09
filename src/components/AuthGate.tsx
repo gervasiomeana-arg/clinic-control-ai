@@ -1,38 +1,51 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import {
   Activity,
   ArrowDown,
   ArrowRight,
   BarChart3,
   Bot,
+  Brain,
+  BriefcaseMedical,
   Building2,
   CalendarClock,
+  Check,
   CheckCircle2,
+  ChevronDown,
   ClipboardList,
   Clock3,
+  Copy,
   CreditCard,
+  Database,
   DoorOpen,
   FileHeart,
   Globe,
+  HeartHandshake,
   Languages,
   LayoutDashboard,
+  Lock,
+  Mail,
+  MessageSquare,
+  Microscope,
   Moon,
+  Send,
+  Server,
   ShieldCheck,
+  Smile,
   Sparkles,
   Stethoscope,
   Sun,
   UserCheck,
   Users,
-  HeartHandshake,
-  Brain,
-  BriefcaseMedical,
-  Microscope,
-  Smile,
+  X,
 } from 'lucide-react';
 import { MotionConfig, motion } from 'motion/react';
 import type { AppLanguage } from '../types/clinic.ts';
 import { LANGUAGE_META, TRANSLATIONS } from '../i18n/translations.ts';
-import { LANDING_TRANSLATIONS } from '../i18n/landingTranslations.ts';
+import {
+  LANDING_TRANSLATIONS,
+  type LandingLegalDocument,
+} from '../i18n/landingTranslations.ts';
 import { BrandLogo } from './BrandLogo.tsx';
 import { signInWithGoogle } from '../lib/firebase.ts';
 
@@ -44,7 +57,9 @@ interface AuthGateProps {
 }
 
 type PreviewTab = 'dashboard' | 'schedule' | 'patients' | 'finance' | 'ai';
+type LegalDocType = 'privacy' | 'terms' | null;
 
+const COMMERCIAL_EMAIL = 'contacto@cliniccontrol.ai';
 const HERO_IMAGE = '/src/assets/images/landing_hero_medical_team_1796849899942.jpg';
 const BENEFITS_IMAGE = '/src/assets/images/benefits_patient_consultation_1796849899579.jpg';
 
@@ -78,6 +93,13 @@ const SPECIALTY_ICONS: Record<string, typeof Building2> = {
   psychology: Brain,
   ambulatory: ClipboardList,
   independent: UserCheck,
+};
+
+const SECURITY_ICONS: Record<string, typeof ShieldCheck> = {
+  auth: ShieldCheck,
+  isolation: Server,
+  database: Database,
+  transport: Lock,
 };
 
 function GoogleMark() {
@@ -120,10 +142,26 @@ export function AuthGate({
 }: AuthGateProps) {
   const t = TRANSLATIONS[language];
   const lt = LANDING_TRANSLATIONS[language];
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activePreview, setActivePreview] = useState<PreviewTab>('dashboard');
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const [openFaqId, setOpenFaqId] = useState<string>(lt.faq.items[0]?.id ?? 'hiring');
+
+  // Commercial contact modal state
+  const [contactOpen, setContactOpen] = useState(false);
+  const [contactName, setContactName] = useState('');
+  const [contactClinic, setContactClinic] = useState('');
+  const [contactEmail, setContactEmail] = useState('');
+  const [contactPhone, setContactPhone] = useState('');
+  const [contactMessage, setContactMessage] = useState('');
+  const [contactError, setContactError] = useState<string | null>(null);
+  const [contactSubmitted, setContactSubmitted] = useState(false);
+  const [copiedSummary, setCopiedSummary] = useState(false);
+
+  // Legal document modal state
+  const [legalModal, setLegalModal] = useState<LegalDocType>(null);
 
   const markImageFailed = (key: string) => {
     setFailedImages((prev) => ({ ...prev, [key]: true }));
@@ -148,6 +186,73 @@ export function AuthGate({
       el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   };
+
+  const openContactModal = () => {
+    setContactError(null);
+    setContactSubmitted(false);
+    setCopiedSummary(false);
+    setContactOpen(true);
+  };
+
+  const handleContactSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    setContactError(null);
+    const trimmedName = contactName.trim();
+    const trimmedClinic = contactClinic.trim();
+    const trimmedEmail = contactEmail.trim();
+    const trimmedMsg = contactMessage.trim();
+
+    if (!trimmedName || !trimmedClinic || !trimmedMsg) {
+      setContactError(lt.contactModal.validationError);
+      return;
+    }
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(trimmedEmail)) {
+      setContactError(lt.contactModal.emailError);
+      return;
+    }
+
+    setContactSubmitted(true);
+  };
+
+  const buildContactSummaryText = () => {
+    return [
+      'CLINIC CONTROL AI - Commercial Inquiry',
+      `${lt.contactModal.nameLabel}: ${contactName.trim()}`,
+      `${lt.contactModal.clinicLabel}: ${contactClinic.trim()}`,
+      `${lt.contactModal.emailLabel}: ${contactEmail.trim()}`,
+      contactPhone.trim() ? `${lt.contactModal.phoneLabel}: ${contactPhone.trim()}` : null,
+      `${lt.contactModal.messageLabel}: ${contactMessage.trim()}`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+  };
+
+  const buildMailtoHref = () => {
+    const subject = encodeURIComponent(
+      `CLINIC CONTROL AI — ${contactClinic.trim() || lt.pricing.planName}`
+    );
+    const body = encodeURIComponent(buildContactSummaryText());
+    return `mailto:${COMMERCIAL_EMAIL}?subject=${subject}&body=${body}`;
+  };
+
+  const handleCopySummary = async () => {
+    try {
+      await navigator.clipboard.writeText(buildContactSummaryText());
+      setCopiedSummary(true);
+      setTimeout(() => setCopiedSummary(false), 2500);
+    } catch {
+      setCopiedSummary(false);
+    }
+  };
+
+  const activeLegalDoc: LandingLegalDocument | null =
+    legalModal === 'privacy'
+      ? lt.legal.privacy
+      : legalModal === 'terms'
+        ? lt.legal.terms
+        : null;
 
   const photoSpecialties = lt.specialties.items.filter((item) => item.featuredPhoto);
   const iconSpecialties = lt.specialties.items.filter((item) => !item.featuredPhoto);
@@ -174,7 +279,7 @@ export function AuthGate({
 
             <nav
               aria-label="Primary navigation"
-              className="hidden lg:flex items-center gap-7 text-sm font-medium text-slate-600 dark:text-slate-300"
+              className="hidden lg:flex items-center gap-6 text-sm font-medium text-slate-700 dark:text-slate-200"
             >
               <a
                 href="#solutions"
@@ -197,24 +302,34 @@ export function AuthGate({
                 {lt.nav.preview}
               </a>
               <a
-                href="#specialties"
+                href="#pricing"
                 onClick={(e) => {
                   e.preventDefault();
-                  scrollToSection('specialties');
+                  scrollToSection('pricing');
                 }}
                 className="hover:text-[#0A4D68] dark:hover:text-emerald-400 transition-colors whitespace-nowrap shrink-0"
               >
-                {lt.nav.specialties}
+                {lt.nav.pricing}
               </a>
               <a
-                href="#benefits"
+                href="#security"
                 onClick={(e) => {
                   e.preventDefault();
-                  scrollToSection('benefits');
+                  scrollToSection('security');
                 }}
                 className="hover:text-[#0A4D68] dark:hover:text-emerald-400 transition-colors whitespace-nowrap shrink-0"
               >
-                {lt.nav.benefits}
+                {lt.nav.security}
+              </a>
+              <a
+                href="#faq"
+                onClick={(e) => {
+                  e.preventDefault();
+                  scrollToSection('faq');
+                }}
+                className="hover:text-[#0A4D68] dark:hover:text-emerald-400 transition-colors whitespace-nowrap shrink-0"
+              >
+                {lt.nav.faq}
               </a>
             </nav>
 
@@ -223,7 +338,7 @@ export function AuthGate({
                 {t.topbar.language}
               </label>
               <div className="flex items-center gap-1.5 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 bg-slate-50 dark:bg-slate-900">
-                <Globe className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
+                <Globe className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300 shrink-0" />
                 <select
                   id="auth-lang-select"
                   value={language}
@@ -246,7 +361,7 @@ export function AuthGate({
                 type="button"
                 onClick={onToggleTheme}
                 aria-label={theme === 'dark' ? t.topbar.lightMode : t.topbar.darkMode}
-                className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+                className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
               >
                 {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
               </button>
@@ -281,16 +396,16 @@ export function AuthGate({
                     >
                       {lt.hero.title}
                     </h1>
-                    <p className="text-base sm:text-[17px] text-slate-600 dark:text-slate-300 leading-relaxed max-w-2xl">
+                    <p className="text-base sm:text-[17px] text-slate-700 dark:text-slate-200 leading-relaxed max-w-2xl">
                       {lt.hero.subtitle}
                     </p>
-                    <p className="text-sm sm:text-base font-medium text-[#0A4D68] dark:text-emerald-300 leading-relaxed max-w-xl">
+                    <p className="text-[15px] sm:text-base font-medium text-[#0A4D68] dark:text-emerald-300 leading-relaxed max-w-xl">
                       {lt.hero.supporting}
                     </p>
                   </div>
 
                   <div className="space-y-4">
-                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3.5">
+                    <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3.5">
                       <button
                         type="button"
                         onClick={handleLogin}
@@ -309,6 +424,15 @@ export function AuthGate({
                         <span>{lt.hero.secondaryCta}</span>
                         <ArrowDown className="w-4 h-4 text-[#0A4D68] dark:text-emerald-400" />
                       </button>
+
+                      <button
+                        type="button"
+                        onClick={openContactModal}
+                        className="inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-semibold text-[#0A4D68] dark:text-emerald-400 hover:underline underline-offset-4 cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        <MessageSquare className="w-4 h-4 shrink-0" />
+                        <span>{lt.hero.commercialCta}</span>
+                      </button>
                     </div>
 
                     {error && (
@@ -320,8 +444,8 @@ export function AuthGate({
                       </p>
                     )}
 
-                    <div className="flex items-start sm:items-center gap-2 text-xs text-slate-500 dark:text-slate-400 pt-1">
-                      <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5 sm:mt-0" />
+                    <div className="flex items-start sm:items-center gap-2 text-[13px] text-slate-600 dark:text-slate-300 pt-1">
+                      <ShieldCheck className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5 sm:mt-0" />
                       <span>{lt.hero.securityNote}</span>
                     </div>
                   </div>
@@ -344,12 +468,12 @@ export function AuthGate({
                         <p className="font-display text-lg font-semibold">CLINIC CONTROL AI</p>
                       </div>
                     )}
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#0B1F3A]/90 via-[#0B1F3A]/25 to-transparent flex items-end p-6 sm:p-8">
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#0B1F3A]/92 via-[#0B1F3A]/30 to-transparent flex items-end p-6 sm:p-8">
                       <div className="text-white space-y-1.5 max-w-lg">
                         <p className="font-display text-lg font-semibold tracking-tight">
                           {lt.hero.visualCaptionTitle}
                         </p>
-                        <p className="text-sm text-slate-200 leading-relaxed">
+                        <p className="text-sm text-slate-100 leading-relaxed">
                           {lt.hero.visualCaptionSub}
                         </p>
                       </div>
@@ -362,7 +486,7 @@ export function AuthGate({
               <div className="mt-12 pt-8 border-t border-slate-200 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
                 {lt.hero.architectureStrip.map((item) => (
                   <div key={item.label} className="space-y-1">
-                    <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                    <p className="text-[13px] font-medium text-slate-600 dark:text-slate-300">
                       {item.label}
                     </p>
                     <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 font-mono tabular-nums">
@@ -390,7 +514,7 @@ export function AuthGate({
                 <h2 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-slate-950 dark:text-white text-balance">
                   {lt.solutions.title}
                 </h2>
-                <p className="text-base text-slate-600 dark:text-slate-300 leading-relaxed">
+                <p className="text-base text-slate-700 dark:text-slate-200 leading-relaxed">
                   {lt.solutions.subtitle}
                 </p>
               </motion.div>
@@ -419,7 +543,7 @@ export function AuthGate({
                           <div className="w-10 h-10 rounded-lg bg-[#0A4D68]/10 dark:bg-emerald-500/15 flex items-center justify-center text-[#0A4D68] dark:text-emerald-400 shrink-0">
                             <Icon className="w-5 h-5" />
                           </div>
-                          <span className="font-mono text-xs font-medium text-slate-400 dark:text-slate-500 tabular-nums">
+                          <span className="font-mono text-[13px] font-medium text-slate-600 dark:text-slate-300 tabular-nums">
                             {item.number} · {item.moduleTag}
                           </span>
                         </div>
@@ -427,7 +551,7 @@ export function AuthGate({
                           <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-white tracking-tight">
                             {item.title}
                           </h3>
-                          <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                          <p className="text-[15px] text-slate-700 dark:text-slate-200 leading-relaxed">
                             {item.description}
                           </p>
                         </div>
@@ -439,7 +563,7 @@ export function AuthGate({
             </div>
           </section>
 
-          {/* SECTION: REAL INTERFACE EXPLORER */}
+          {/* SECTION: ILLUSTRATIVE INTERFACE EXPLORER */}
           <section
             id="preview"
             className="py-16 lg:py-24 bg-white dark:bg-slate-900/60 border-y border-slate-200/80 dark:border-slate-800/80"
@@ -459,7 +583,7 @@ export function AuthGate({
                   <h2 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-slate-950 dark:text-white text-balance">
                     {lt.preview.title}
                   </h2>
-                  <p className="text-base text-slate-600 dark:text-slate-300 leading-relaxed">
+                  <p className="text-base text-slate-700 dark:text-slate-200 leading-relaxed">
                     {lt.preview.subtitle}
                   </p>
                 </div>
@@ -481,7 +605,7 @@ export function AuthGate({
                       className={`px-3.5 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                         activePreview === tabId
                           ? 'bg-[#0A4D68] text-white dark:bg-emerald-500 dark:text-slate-950'
-                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
+                          : 'text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white'
                       }`}
                     >
                       {label}
@@ -490,14 +614,14 @@ export function AuthGate({
                 </div>
               </motion.div>
 
-              {/* Framed Real Interface Structural Preview */}
+              {/* Framed Illustrative Interface Preview */}
               <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 overflow-hidden shadow-sm">
                 <div className="grid grid-cols-1 lg:grid-cols-12">
                   {/* Mock App Left Sidebar */}
                   <aside className="lg:col-span-3 border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex flex-col justify-between gap-6">
                     <div className="space-y-5">
                       <BrandLogo />
-                      <p className="text-[11px] font-medium text-slate-400 dark:text-slate-500 uppercase tracking-wider">
+                      <p className="text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider">
                         {lt.preview.dashboardPreview.sidebarLabel}
                       </p>
                       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-1 gap-1.5">
@@ -514,10 +638,10 @@ export function AuthGate({
                             key={tabId}
                             type="button"
                             onClick={() => setActivePreview(tabId)}
-                            className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs font-medium text-left transition-colors cursor-pointer ${
+                            className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[13px] font-medium text-left transition-colors cursor-pointer ${
                               activePreview === tabId
                                 ? 'bg-[#0A4D68] text-white dark:bg-emerald-500/20 dark:text-emerald-300'
-                                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
                             }`}
                           >
                             <NavIcon className="w-4 h-4 shrink-0" />
@@ -527,7 +651,7 @@ export function AuthGate({
                       </div>
                     </div>
 
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed border-t border-slate-200 dark:border-slate-800 pt-4">
+                    <p className="text-[13px] text-slate-600 dark:text-slate-300 leading-relaxed border-t border-slate-200 dark:border-slate-800 pt-4">
                       {lt.preview.disclaimer}
                     </p>
                   </aside>
@@ -540,8 +664,8 @@ export function AuthGate({
                           <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-white">
                             {lt.preview.dashboardPreview.headerTitle}
                           </h3>
-                          <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
-                            {LANGUAGE_META[language].nativeName} · USD / EUR
+                          <span className="font-mono text-[13px] text-slate-600 dark:text-slate-300">
+                            {lt.preview.exampleBadgeText} · {LANGUAGE_META[language].nativeName}
                           </span>
                         </div>
 
@@ -551,11 +675,11 @@ export function AuthGate({
                               key={kpi.label}
                               className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-1.5"
                             >
-                              <p className="text-xs text-slate-500 dark:text-slate-400">{kpi.label}</p>
+                              <p className="text-[13px] text-slate-600 dark:text-slate-300">{kpi.label}</p>
                               <p className="font-display text-sm font-semibold text-slate-900 dark:text-white">
                                 {kpi.sample}
                               </p>
-                              <p className="text-xs text-emerald-700 dark:text-emerald-400">
+                              <p className="text-[13px] text-emerald-700 dark:text-emerald-400">
                                 {kpi.note}
                               </p>
                             </div>
@@ -563,13 +687,18 @@ export function AuthGate({
                         </div>
 
                         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-                          {/* Monthly Revenue vs Expenses Bars */}
+                          {/* Monthly Revenue vs Expenses Example Bars */}
                           <div className="lg:col-span-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <p className="text-sm font-semibold text-slate-900 dark:text-white">
-                                {lt.preview.dashboardPreview.chartTitle}
+                            <div className="space-y-1">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                                  {lt.preview.dashboardPreview.chartTitle}
+                                </p>
+                              </div>
+                              <p className="text-[13px] text-slate-600 dark:text-slate-300">
+                                {lt.preview.dashboardPreview.chartExampleNote}
                               </p>
-                              <div className="flex items-center gap-4 text-xs text-slate-500 dark:text-slate-400">
+                              <div className="flex items-center gap-4 pt-1 text-[13px] text-slate-600 dark:text-slate-300">
                                 <span className="flex items-center gap-1.5">
                                   <span className="w-2.5 h-2.5 rounded-sm bg-[#0A4D68] dark:bg-emerald-400" />
                                   {lt.preview.dashboardPreview.revenueLabel}
@@ -598,7 +727,7 @@ export function AuthGate({
                                         style={{ height: `${pair.exp}%` }}
                                       />
                                     </div>
-                                    <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                                    <span className="font-mono text-xs text-slate-600 dark:text-slate-300">
                                       {month}
                                     </span>
                                   </div>
@@ -607,7 +736,7 @@ export function AuthGate({
                             </div>
                           </div>
 
-                          {/* Waiting Queue */}
+                          {/* Waiting Queue Example */}
                           <div className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
                             <p className="text-sm font-semibold text-slate-900 dark:text-white">
                               {lt.preview.dashboardPreview.queueTitle}
@@ -619,14 +748,14 @@ export function AuthGate({
                                   className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-3"
                                 >
                                   <div className="space-y-0.5 min-w-0">
-                                    <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                                    <p className="text-[13px] font-semibold text-slate-900 dark:text-white truncate">
                                       {item.patient}
                                     </p>
-                                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                    <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
                                       <span className="font-mono tabular-nums">{item.time}</span> · {item.doctor}
                                     </p>
                                   </div>
-                                  <span className="text-xs font-medium text-[#0A4D68] dark:text-emerald-400 whitespace-nowrap shrink-0">
+                                  <span className="text-xs font-semibold text-[#0A4D68] dark:text-emerald-400 whitespace-nowrap shrink-0">
                                     {item.status}
                                   </span>
                                 </div>
@@ -639,19 +768,22 @@ export function AuthGate({
 
                     {activePreview === 'schedule' && (
                       <div className="space-y-6">
-                        <div className="border-b border-slate-200 dark:border-slate-800 pb-4">
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-4">
                           <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-white">
                             {lt.preview.schedulePreview.headerTitle}
                           </h3>
+                          <span className="font-mono text-[13px] text-slate-600 dark:text-slate-300">
+                            {lt.preview.exampleBadgeText}
+                          </span>
                         </div>
 
                         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
                           <div className="lg:col-span-8 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto">
-                            <table className="w-full text-left border-collapse text-xs">
+                            <table className="w-full text-left border-collapse text-[13px]">
                               <thead>
-                                <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
+                                <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300">
                                   {lt.preview.schedulePreview.columns.map((col) => (
-                                    <th key={col} className="px-4 py-3 font-medium whitespace-nowrap">
+                                    <th key={col} className="px-4 py-3 font-semibold whitespace-nowrap">
                                       {col}
                                     </th>
                                   ))}
@@ -663,9 +795,9 @@ export function AuthGate({
                                     <td className="px-4 py-3 font-mono tabular-nums text-slate-900 dark:text-white whitespace-nowrap">
                                       {row[0]}
                                     </td>
-                                    <td className="px-4 py-3 text-slate-700 dark:text-slate-200">{row[1]}</td>
-                                    <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{row[2]}</td>
-                                    <td className="px-4 py-3 font-medium text-[#0A4D68] dark:text-emerald-400 whitespace-nowrap">
+                                    <td className="px-4 py-3 text-slate-800 dark:text-slate-100">{row[1]}</td>
+                                    <td className="px-4 py-3 text-slate-700 dark:text-slate-200">{row[2]}</td>
+                                    <td className="px-4 py-3 font-semibold text-[#0A4D68] dark:text-emerald-400 whitespace-nowrap">
                                       {row[3]}
                                     </td>
                                   </tr>
@@ -682,12 +814,12 @@ export function AuthGate({
                               {lt.preview.schedulePreview.rooms.map((room) => (
                                 <div
                                   key={room.name}
-                                  className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-2 text-xs"
+                                  className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-2 text-[13px]"
                                 >
                                   <span className="font-medium text-slate-800 dark:text-slate-200">
                                     {room.name}
                                   </span>
-                                  <span className="text-emerald-700 dark:text-emerald-400 font-medium">
+                                  <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
                                     {room.status}
                                   </span>
                                 </div>
@@ -700,17 +832,20 @@ export function AuthGate({
 
                     {activePreview === 'patients' && (
                       <div className="space-y-6">
-                        <div className="border-b border-slate-200 dark:border-slate-800 pb-4">
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-4">
                           <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-white">
                             {lt.preview.patientsPreview.headerTitle}
                           </h3>
+                          <span className="font-mono text-[13px] text-slate-600 dark:text-slate-300">
+                            {lt.preview.exampleBadgeText}
+                          </span>
                         </div>
                         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-6">
                           <div className="space-y-1">
                             <p className="font-display text-base font-semibold text-slate-900 dark:text-white">
                               {lt.preview.patientsPreview.patientName}
                             </p>
-                            <p className="text-xs text-slate-500 dark:text-slate-400">
+                            <p className="text-[13px] text-slate-600 dark:text-slate-300">
                               {lt.preview.patientsPreview.recordMeta}
                             </p>
                           </div>
@@ -721,10 +856,10 @@ export function AuthGate({
                                 key={field.label}
                                 className="rounded-lg border border-slate-200 dark:border-slate-800 p-4 space-y-1 bg-slate-50 dark:bg-slate-950"
                               >
-                                <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                                <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
                                   {field.label}
                                 </p>
-                                <p className="text-xs font-medium text-slate-900 dark:text-slate-100 leading-relaxed">
+                                <p className="text-[13px] font-medium text-slate-900 dark:text-slate-100 leading-relaxed">
                                   {field.value}
                                 </p>
                               </div>
@@ -732,10 +867,10 @@ export function AuthGate({
                           </div>
 
                           <div className="space-y-2 border-t border-slate-200 dark:border-slate-800 pt-5">
-                            <p className="text-xs font-semibold text-slate-900 dark:text-white">
+                            <p className="text-[13px] font-semibold text-slate-900 dark:text-white">
                               {lt.preview.patientsPreview.notesTitle}
                             </p>
-                            <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                            <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
                               {lt.preview.patientsPreview.notesBody}
                             </p>
                           </div>
@@ -745,10 +880,13 @@ export function AuthGate({
 
                     {activePreview === 'finance' && (
                       <div className="space-y-6">
-                        <div className="border-b border-slate-200 dark:border-slate-800 pb-4">
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-4">
                           <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-white">
                             {lt.preview.financePreview.headerTitle}
                           </h3>
+                          <span className="font-mono text-[13px] text-slate-600 dark:text-slate-300">
+                            {lt.preview.exampleBadgeText}
+                          </span>
                         </div>
 
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -757,7 +895,7 @@ export function AuthGate({
                               key={card.label}
                               className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-1.5"
                             >
-                              <p className="text-xs text-slate-500 dark:text-slate-400">{card.label}</p>
+                              <p className="text-[13px] text-slate-600 dark:text-slate-300">{card.label}</p>
                               <p className="font-display text-sm font-semibold text-slate-900 dark:text-white">
                                 {card.value}
                               </p>
@@ -773,16 +911,16 @@ export function AuthGate({
                             {lt.preview.financePreview.invoices.map((inv) => (
                               <div
                                 key={inv.concept}
-                                className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-4 text-xs"
+                                className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-4 text-[13px]"
                               >
                                 <span className="font-medium text-slate-900 dark:text-white">
                                   {inv.concept}
                                 </span>
                                 <div className="flex items-center gap-4 shrink-0">
-                                  <span className="text-emerald-700 dark:text-emerald-400 font-medium">
+                                  <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
                                     {inv.status}
                                   </span>
-                                  <span className="font-mono text-slate-500 dark:text-slate-400">
+                                  <span className="font-mono text-slate-600 dark:text-slate-300">
                                     {inv.amount}
                                   </span>
                                 </div>
@@ -795,15 +933,18 @@ export function AuthGate({
 
                     {activePreview === 'ai' && (
                       <div className="space-y-6">
-                        <div className="border-b border-slate-200 dark:border-slate-800 pb-4">
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-4">
                           <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-white">
                             {lt.preview.aiPreview.headerTitle}
                           </h3>
+                          <span className="font-mono text-[13px] text-slate-600 dark:text-slate-300">
+                            {lt.preview.exampleBadgeText}
+                          </span>
                         </div>
 
                         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
                           <div className="space-y-2">
-                            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                            <p className="text-[13px] font-semibold text-slate-600 dark:text-slate-300">
                               {lt.preview.aiPreview.promptLabel}
                             </p>
                             <div className="rounded-lg bg-slate-100 dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-slate-100">
@@ -812,10 +953,10 @@ export function AuthGate({
                           </div>
 
                           <div className="space-y-2">
-                            <p className="text-xs font-medium text-[#0A4D68] dark:text-emerald-400">
+                            <p className="text-[13px] font-semibold text-[#0A4D68] dark:text-emerald-400">
                               {lt.preview.aiPreview.responseLabel}
                             </p>
-                            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-4 py-4 text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-4 py-4 text-[15px] text-slate-700 dark:text-slate-200 leading-relaxed">
                               {lt.preview.aiPreview.sampleResponse}
                             </div>
                           </div>
@@ -844,7 +985,7 @@ export function AuthGate({
                 <h2 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-slate-950 dark:text-white text-balance">
                   {lt.specialties.title}
                 </h2>
-                <p className="text-base text-slate-600 dark:text-slate-300 leading-relaxed">
+                <p className="text-base text-slate-700 dark:text-slate-200 leading-relaxed">
                   {lt.specialties.subtitle}
                 </p>
               </motion.div>
@@ -890,7 +1031,7 @@ export function AuthGate({
                             {spec.title}
                           </h3>
                         </div>
-                        <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                        <p className="text-[14px] text-slate-700 dark:text-slate-200 leading-relaxed">
                           {spec.description}
                         </p>
                       </div>
@@ -919,10 +1060,10 @@ export function AuthGate({
                       <div className="w-9 h-9 rounded-lg bg-[#0A4D68]/10 dark:bg-emerald-500/15 flex items-center justify-center text-[#0A4D68] dark:text-emerald-400">
                         <Icon className="w-4 h-4" />
                       </div>
-                      <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-white leading-snug">
+                      <h3 className="font-display text-[15px] font-semibold text-slate-900 dark:text-white leading-snug">
                         {spec.title}
                       </h3>
-                      <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                      <p className="text-[13px] text-slate-700 dark:text-slate-200 leading-relaxed">
                         {spec.description}
                       </p>
                     </motion.article>
@@ -932,10 +1073,174 @@ export function AuthGate({
             </div>
           </section>
 
+          {/* SECTION: PRICING (PLAN PROFESIONAL — USD 49 / MES) */}
+          <section
+            id="pricing"
+            className="py-16 lg:py-24 bg-white dark:bg-slate-900/60 border-y border-slate-200/80 dark:border-slate-800/80"
+          >
+            <div className="max-w-7xl mx-auto px-4 sm:px-6">
+              <motion.div
+                initial={{ opacity: 0, y: 16 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, amount: 0.15 }}
+                transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+                className="max-w-3xl mx-auto text-center space-y-3 mb-12"
+              >
+                <p className="text-xs font-semibold tracking-[0.14em] uppercase text-[#0A4D68] dark:text-emerald-400">
+                  {lt.pricing.kicker}
+                </p>
+                <h2 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-slate-950 dark:text-white text-balance">
+                  {lt.pricing.title}
+                </h2>
+                <p className="text-base text-slate-700 dark:text-slate-200 leading-relaxed">
+                  {lt.pricing.subtitle}
+                </p>
+              </motion.div>
+
+              <motion.div
+                initial={{ opacity: 0, y: 18 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, amount: 0.15 }}
+                transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+                className="max-w-5xl mx-auto rounded-2xl border border-[#0A4D68]/25 dark:border-emerald-500/30 bg-slate-50 dark:bg-slate-950 overflow-hidden shadow-sm"
+              >
+                <div className="grid grid-cols-1 lg:grid-cols-12">
+                  {/* Price Summary Column */}
+                  <div className="lg:col-span-5 bg-[#0B1F3A] dark:bg-slate-900 text-white p-8 sm:p-10 flex flex-col justify-between gap-8">
+                    <div className="space-y-4">
+                      <p className="text-xs font-semibold tracking-[0.14em] uppercase text-emerald-300">
+                        {lt.pricing.planName}
+                      </p>
+                      <div className="flex items-baseline gap-2.5">
+                        <span className="font-display text-4xl sm:text-5xl font-bold tracking-tight font-mono tabular-nums">
+                          {lt.pricing.priceValue}
+                        </span>
+                        <span className="text-base font-medium text-slate-200">
+                          / {lt.pricing.pricePeriod}
+                        </span>
+                      </div>
+                      <p className="text-[15px] text-slate-200 leading-relaxed">
+                        {lt.pricing.planSummary}
+                      </p>
+                    </div>
+
+                    <div className="space-y-3">
+                      <button
+                        type="button"
+                        onClick={handleLogin}
+                        disabled={loading}
+                        className="w-full inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-xl bg-white hover:bg-slate-100 text-[#0B1F3A] font-semibold text-sm transition-colors disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                      >
+                        <GoogleMark />
+                        <span>{loading ? lt.hero.signingIn : lt.pricing.primaryCta}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={openContactModal}
+                        className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl border border-slate-500/70 hover:border-emerald-300 text-white font-medium text-sm transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        <MessageSquare className="w-4 h-4 text-emerald-300 shrink-0" />
+                        <span>{lt.pricing.commercialCta}</span>
+                      </button>
+
+                      <p className="text-[13px] text-slate-300 pt-1">
+                        {lt.pricing.billingNote}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Included Capabilities Column */}
+                  <div className="lg:col-span-7 p-8 sm:p-10 flex flex-col justify-center space-y-6 bg-white dark:bg-slate-950">
+                    <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-white">
+                      {lt.pricing.includedTitle}
+                    </h3>
+                    <ul className="grid grid-cols-1 gap-3.5">
+                      {lt.pricing.includedFeatures.map((feature) => (
+                        <li key={feature} className="flex items-start gap-3">
+                          <span className="mt-0.5 w-5 h-5 rounded-full bg-emerald-600/15 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                            <Check className="w-3.5 h-3.5" />
+                          </span>
+                          <span className="text-[15px] text-slate-700 dark:text-slate-200 leading-relaxed">
+                            {feature}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              </motion.div>
+            </div>
+          </section>
+
+          {/* SECTION: SECURITY & PRIVACY OF HEALTHCARE DATA */}
+          <section id="security" className="py-16 lg:py-24 bg-slate-50 dark:bg-slate-950">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6">
+              <motion.div
+                initial={{ opacity: 0, y: 16 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, amount: 0.2 }}
+                transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+                className="max-w-3xl space-y-3 mb-12"
+              >
+                <p className="text-xs font-semibold tracking-[0.14em] uppercase text-[#0A4D68] dark:text-emerald-400">
+                  {lt.security.kicker}
+                </p>
+                <h2 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-slate-950 dark:text-white text-balance">
+                  {lt.security.title}
+                </h2>
+                <p className="text-base text-slate-700 dark:text-slate-200 leading-relaxed">
+                  {lt.security.subtitle}
+                </p>
+              </motion.div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                {lt.security.pillars.map((pillar, idx) => {
+                  const Icon = SECURITY_ICONS[pillar.id] ?? ShieldCheck;
+                  return (
+                    <motion.article
+                      key={pillar.id}
+                      initial={{ opacity: 0, y: 16 }}
+                      whileInView={{ opacity: 1, y: 0 }}
+                      viewport={{ once: true, amount: 0.1 }}
+                      transition={{
+                        duration: 0.4,
+                        delay: idx * 0.05,
+                        ease: [0.16, 1, 0.3, 1],
+                      }}
+                      className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-7 space-y-4"
+                    >
+                      <div className="flex items-center justify-between gap-4">
+                        <div className="w-10 h-10 rounded-lg bg-[#0A4D68]/10 dark:bg-emerald-500/15 flex items-center justify-center text-[#0A4D68] dark:text-emerald-400 shrink-0">
+                          <Icon className="w-5 h-5" />
+                        </div>
+                        <span className="text-[13px] font-medium text-emerald-700 dark:text-emerald-400 text-right">
+                          {pillar.detail}
+                        </span>
+                      </div>
+                      <div className="space-y-2">
+                        <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-white tracking-tight">
+                          {pillar.title}
+                        </h3>
+                        <p className="text-[15px] text-slate-700 dark:text-slate-200 leading-relaxed">
+                          {pillar.description}
+                        </p>
+                      </div>
+                    </motion.article>
+                  );
+                })}
+              </div>
+
+              <p className="mt-6 text-[13px] text-slate-600 dark:text-slate-300">
+                {lt.security.honestyNote}
+              </p>
+            </div>
+          </section>
+
           {/* SECTION: BENEFITS FOR YOUR ORGANIZATION */}
           <section
             id="benefits"
-            className="py-16 lg:py-24 bg-white dark:bg-slate-900/60 border-t border-slate-200/80 dark:border-slate-800/80"
+            className="py-16 lg:py-24 bg-white dark:bg-slate-900/60 border-y border-slate-200/80 dark:border-slate-800/80"
           >
             <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-16">
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-stretch">
@@ -965,7 +1270,7 @@ export function AuthGate({
                     <h2 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-slate-950 dark:text-white text-balance">
                       {lt.benefits.title}
                     </h2>
-                    <p className="text-base text-slate-600 dark:text-slate-300 leading-relaxed">
+                    <p className="text-base text-slate-700 dark:text-slate-200 leading-relaxed">
                       {lt.benefits.subtitle}
                     </p>
                   </div>
@@ -973,12 +1278,12 @@ export function AuthGate({
                   <div className="divide-y divide-slate-200 dark:divide-slate-800 border-t border-b border-slate-200 dark:border-slate-800">
                     {lt.benefits.items.map((benefit) => (
                       <div key={benefit.title} className="py-4 flex items-start gap-3.5">
-                        <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                        <CheckCircle2 className="w-5 h-5 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
                         <div className="space-y-1">
-                          <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                          <h3 className="text-[15px] font-semibold text-slate-900 dark:text-white">
                             {benefit.title}
                           </h3>
-                          <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                          <p className="text-[14px] text-slate-700 dark:text-slate-200 leading-relaxed">
                             {benefit.description}
                           </p>
                         </div>
@@ -994,12 +1299,20 @@ export function AuthGate({
                   <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-balance">
                     {lt.benefits.closingTitle}
                   </h2>
-                  <p className="text-sm sm:text-base text-slate-200 leading-relaxed">
+                  <p className="text-[15px] sm:text-base text-slate-200 leading-relaxed">
                     {lt.benefits.closingSubtitle}
                   </p>
                 </div>
 
-                <div className="shrink-0 flex flex-col items-stretch sm:items-end gap-2">
+                <div className="shrink-0 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={openContactModal}
+                    className="inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl border border-slate-500/80 hover:border-emerald-300 text-white font-medium text-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <MessageSquare className="w-4 h-4 text-emerald-300 shrink-0" />
+                    <span>{lt.hero.commercialCta}</span>
+                  </button>
                   <button
                     type="button"
                     onClick={handleLogin}
@@ -1014,67 +1327,464 @@ export function AuthGate({
               </div>
             </div>
           </section>
+
+          {/* SECTION: FAQ */}
+          <section id="faq" className="py-16 lg:py-24 bg-slate-50 dark:bg-slate-950">
+            <div className="max-w-4xl mx-auto px-4 sm:px-6">
+              <motion.div
+                initial={{ opacity: 0, y: 16 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, amount: 0.2 }}
+                transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+                className="space-y-3 mb-10"
+              >
+                <p className="text-xs font-semibold tracking-[0.14em] uppercase text-[#0A4D68] dark:text-emerald-400">
+                  {lt.faq.kicker}
+                </p>
+                <h2 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-slate-950 dark:text-white text-balance">
+                  {lt.faq.title}
+                </h2>
+                <p className="text-base text-slate-700 dark:text-slate-200 leading-relaxed">
+                  {lt.faq.subtitle}
+                </p>
+              </motion.div>
+
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-200 dark:divide-slate-800">
+                {lt.faq.items.map((item) => {
+                  const isOpen = openFaqId === item.id;
+                  return (
+                    <div key={item.id} className="px-6 py-5">
+                      <button
+                        type="button"
+                        aria-expanded={isOpen}
+                        onClick={() => setOpenFaqId(isOpen ? '' : item.id)}
+                        className="w-full flex items-center justify-between gap-4 text-left cursor-pointer group"
+                      >
+                        <div className="space-y-1">
+                          <span className="block text-xs font-semibold text-[#0A4D68] dark:text-emerald-400">
+                            {item.topic}
+                          </span>
+                          <span className="block font-display text-base font-semibold text-slate-900 dark:text-white group-hover:text-[#0A4D68] dark:group-hover:text-emerald-300 transition-colors">
+                            {item.question}
+                          </span>
+                        </div>
+                        <ChevronDown
+                          className={`w-5 h-5 text-slate-600 dark:text-slate-300 shrink-0 transition-transform duration-200 ${
+                            isOpen ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+                      {isOpen && (
+                        <p className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 text-[15px] text-slate-700 dark:text-slate-200 leading-relaxed">
+                          {item.answer}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
         </main>
 
-        {/* Quiet Footer */}
+        {/* Professional Footer */}
         <footer className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-            <div className="space-y-2">
-              <BrandLogo />
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                {lt.footer.tagline}
-              </p>
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 space-y-10">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-8">
+              <div className="lg:col-span-5 space-y-3">
+                <BrandLogo />
+                <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed max-w-md">
+                  {lt.footer.tagline}
+                </p>
+                <p className="text-[13px] text-slate-600 dark:text-slate-300">
+                  {lt.footer.languagesLabel}
+                </p>
+              </div>
+
+              <div className="lg:col-span-3 space-y-3">
+                <p className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                  {lt.footer.navigationHeading}
+                </p>
+                <ul className="space-y-2 text-sm font-medium text-slate-700 dark:text-slate-200">
+                  <li>
+                    <a
+                      href="#solutions"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        scrollToSection('solutions');
+                      }}
+                      className="hover:text-[#0A4D68] dark:hover:text-emerald-400 transition-colors"
+                    >
+                      {lt.nav.solutions}
+                    </a>
+                  </li>
+                  <li>
+                    <a
+                      href="#specialties"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        scrollToSection('specialties');
+                      }}
+                      className="hover:text-[#0A4D68] dark:hover:text-emerald-400 transition-colors"
+                    >
+                      {lt.nav.specialties}
+                    </a>
+                  </li>
+                  <li>
+                    <a
+                      href="#pricing"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        scrollToSection('pricing');
+                      }}
+                      className="hover:text-[#0A4D68] dark:hover:text-emerald-400 transition-colors"
+                    >
+                      {lt.nav.pricing}
+                    </a>
+                  </li>
+                  <li>
+                    <a
+                      href="#security"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        scrollToSection('security');
+                      }}
+                      className="hover:text-[#0A4D68] dark:hover:text-emerald-400 transition-colors"
+                    >
+                      {lt.nav.security}
+                    </a>
+                  </li>
+                  <li>
+                    <a
+                      href="#faq"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        scrollToSection('faq');
+                      }}
+                      className="hover:text-[#0A4D68] dark:hover:text-emerald-400 transition-colors"
+                    >
+                      {lt.nav.faq}
+                    </a>
+                  </li>
+                </ul>
+              </div>
+
+              <div className="lg:col-span-2 space-y-3">
+                <p className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                  {lt.footer.contactHeading}
+                </p>
+                <div className="space-y-2.5 text-sm">
+                  <button
+                    type="button"
+                    onClick={openContactModal}
+                    className="inline-flex items-center gap-2 font-medium text-[#0A4D68] dark:text-emerald-400 hover:underline underline-offset-4 cursor-pointer"
+                  >
+                    <MessageSquare className="w-4 h-4 shrink-0" />
+                    <span>{lt.footer.contactButton}</span>
+                  </button>
+                  <a
+                    href={`mailto:${COMMERCIAL_EMAIL}`}
+                    className="flex items-center gap-2 text-[13px] text-slate-700 dark:text-slate-200 hover:text-[#0A4D68] dark:hover:text-emerald-400 transition-colors break-all"
+                  >
+                    <Mail className="w-3.5 h-3.5 shrink-0" />
+                    <span>{COMMERCIAL_EMAIL}</span>
+                  </a>
+                </div>
+              </div>
+
+              <div className="lg:col-span-2 space-y-3">
+                <p className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                  {lt.footer.legalHeading}
+                </p>
+                <ul className="space-y-2 text-sm font-medium text-slate-700 dark:text-slate-200">
+                  <li>
+                    <button
+                      type="button"
+                      onClick={() => setLegalModal('privacy')}
+                      className="hover:text-[#0A4D68] dark:hover:text-emerald-400 transition-colors cursor-pointer text-left"
+                    >
+                      {lt.footer.privacyLink}
+                    </button>
+                  </li>
+                  <li>
+                    <button
+                      type="button"
+                      onClick={() => setLegalModal('terms')}
+                      className="hover:text-[#0A4D68] dark:hover:text-emerald-400 transition-colors cursor-pointer text-left"
+                    >
+                      {lt.footer.termsLink}
+                    </button>
+                  </li>
+                </ul>
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-6 text-xs font-medium text-slate-600 dark:text-slate-300">
-              <a
-                href="#solutions"
-                onClick={(e) => {
-                  e.preventDefault();
-                  scrollToSection('solutions');
-                }}
-                className="hover:text-[#0A4D68] dark:hover:text-emerald-400 transition-colors whitespace-nowrap"
-              >
-                {lt.nav.solutions}
-              </a>
-              <a
-                href="#preview"
-                onClick={(e) => {
-                  e.preventDefault();
-                  scrollToSection('preview');
-                }}
-                className="hover:text-[#0A4D68] dark:hover:text-emerald-400 transition-colors whitespace-nowrap"
-              >
-                {lt.nav.preview}
-              </a>
-              <a
-                href="#specialties"
-                onClick={(e) => {
-                  e.preventDefault();
-                  scrollToSection('specialties');
-                }}
-                className="hover:text-[#0A4D68] dark:hover:text-emerald-400 transition-colors whitespace-nowrap"
-              >
-                {lt.nav.specialties}
-              </a>
-              <a
-                href="#benefits"
-                onClick={(e) => {
-                  e.preventDefault();
-                  scrollToSection('benefits');
-                }}
-                className="hover:text-[#0A4D68] dark:hover:text-emerald-400 transition-colors whitespace-nowrap"
-              >
-                {lt.nav.benefits}
-              </a>
-            </div>
-
-            <div className="text-xs text-slate-500 dark:text-slate-400 space-y-1 md:text-right">
-              <p>{lt.footer.languagesLabel}</p>
+            <div className="border-t border-slate-200 dark:border-slate-800 pt-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-[13px] text-slate-600 dark:text-slate-300">
               <p>{lt.footer.rights}</p>
+              <p className="font-mono text-xs tabular-nums">
+                © {new Date().getFullYear()} CLINIC CONTROL AI
+              </p>
             </div>
           </div>
         </footer>
+
+        {/* COMMERCIAL CONTACT MODAL */}
+        {contactOpen && (
+          <div
+            className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="commercial-contact-title"
+          >
+            <div className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl overflow-hidden max-h-[90vh] flex flex-col">
+              <div className="px-6 py-5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-4">
+                <div className="space-y-1">
+                  <h2
+                    id="commercial-contact-title"
+                    className="font-display text-lg font-bold text-slate-900 dark:text-white"
+                  >
+                    {lt.contactModal.title}
+                  </h2>
+                  <p className="text-[13px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                    {lt.contactModal.subtitle}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setContactOpen(false)}
+                  aria-label={lt.contactModal.closeLabel}
+                  className="p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-6 overflow-y-auto space-y-5">
+                {!contactSubmitted ? (
+                  <form onSubmit={handleContactSubmit} className="space-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="contact-name"
+                          className="block text-xs font-semibold text-slate-700 dark:text-slate-200"
+                        >
+                          {lt.contactModal.nameLabel}
+                        </label>
+                        <input
+                          id="contact-name"
+                          type="text"
+                          value={contactName}
+                          onChange={(e) => setContactName(e.target.value)}
+                          placeholder={lt.contactModal.namePlaceholder}
+                          className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#0A4D68]"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="contact-clinic"
+                          className="block text-xs font-semibold text-slate-700 dark:text-slate-200"
+                        >
+                          {lt.contactModal.clinicLabel}
+                        </label>
+                        <input
+                          id="contact-clinic"
+                          type="text"
+                          value={contactClinic}
+                          onChange={(e) => setContactClinic(e.target.value)}
+                          placeholder={lt.contactModal.clinicPlaceholder}
+                          className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#0A4D68]"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="contact-email"
+                          className="block text-xs font-semibold text-slate-700 dark:text-slate-200"
+                        >
+                          {lt.contactModal.emailLabel}
+                        </label>
+                        <input
+                          id="contact-email"
+                          type="email"
+                          value={contactEmail}
+                          onChange={(e) => setContactEmail(e.target.value)}
+                          placeholder={lt.contactModal.emailPlaceholder}
+                          className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#0A4D68]"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="contact-phone"
+                          className="block text-xs font-semibold text-slate-700 dark:text-slate-200"
+                        >
+                          {lt.contactModal.phoneLabel}
+                        </label>
+                        <input
+                          id="contact-phone"
+                          type="tel"
+                          value={contactPhone}
+                          onChange={(e) => setContactPhone(e.target.value)}
+                          placeholder={lt.contactModal.phonePlaceholder}
+                          className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#0A4D68]"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor="contact-message"
+                        className="block text-xs font-semibold text-slate-700 dark:text-slate-200"
+                      >
+                        {lt.contactModal.messageLabel}
+                      </label>
+                      <textarea
+                        id="contact-message"
+                        rows={3}
+                        value={contactMessage}
+                        onChange={(e) => setContactMessage(e.target.value)}
+                        placeholder={lt.contactModal.messagePlaceholder}
+                        className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#0A4D68]"
+                      />
+                    </div>
+
+                    {contactError && (
+                      <p className="text-xs font-medium text-rose-600 dark:text-rose-400" role="alert">
+                        {contactError}
+                      </p>
+                    )}
+
+                    <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
+                      <p className="text-xs text-slate-600 dark:text-slate-300">
+                        {lt.contactModal.directEmailLabel}{' '}
+                        <a
+                          href={`mailto:${COMMERCIAL_EMAIL}`}
+                          className="font-medium text-[#0A4D68] dark:text-emerald-400 underline"
+                        >
+                          {COMMERCIAL_EMAIL}
+                        </a>
+                      </p>
+                      <button
+                        type="submit"
+                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#0A4D68] hover:bg-[#083D53] dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 font-semibold text-sm transition-colors cursor-pointer"
+                      >
+                        <Send className="w-4 h-4" />
+                        <span>{lt.contactModal.submitLabel}</span>
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <div className="space-y-5">
+                    <div className="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/40 p-5 space-y-2">
+                      <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-300 font-semibold text-sm">
+                        <CheckCircle2 className="w-5 h-5 shrink-0" />
+                        <span>{lt.contactModal.successTitle}</span>
+                      </div>
+                      <p className="text-[14px] text-slate-700 dark:text-slate-200 leading-relaxed">
+                        {lt.contactModal.successBody}
+                      </p>
+                    </div>
+
+                    <pre className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-4 text-xs font-mono text-slate-700 dark:text-slate-200 whitespace-pre-wrap leading-relaxed">
+                      {buildContactSummaryText()}
+                    </pre>
+
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-3">
+                      <button
+                        type="button"
+                        onClick={handleCopySummary}
+                        className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-sm font-medium hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                      >
+                        <Copy className="w-4 h-4" />
+                        <span>
+                          {copiedSummary
+                            ? lt.contactModal.copiedLabel
+                            : lt.contactModal.copySummary}
+                        </span>
+                      </button>
+
+                      <a
+                        href={buildMailtoHref()}
+                        className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-[#0A4D68] hover:bg-[#083D53] dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 font-semibold text-sm transition-colors"
+                      >
+                        <Mail className="w-4 h-4" />
+                        <span>{lt.contactModal.openMailClient}</span>
+                      </a>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* LEGAL DOCUMENT MODAL (PRIVACY POLICY / TERMS) */}
+        {activeLegalDoc && (
+          <div
+            className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="legal-modal-title"
+          >
+            <div className="w-full max-w-2xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl overflow-hidden max-h-[85vh] flex flex-col">
+              <div className="px-6 py-5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-4">
+                <div className="space-y-1">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-[#0A4D68] dark:text-emerald-400">
+                    {activeLegalDoc.updatedLabel}
+                  </p>
+                  <h2
+                    id="legal-modal-title"
+                    className="font-display text-lg font-bold text-slate-900 dark:text-white"
+                  >
+                    {activeLegalDoc.title}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setLegalModal(null)}
+                  aria-label={lt.legal.closeLabel}
+                  className="p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-6 overflow-y-auto space-y-5">
+                <p className="text-[15px] text-slate-700 dark:text-slate-200 leading-relaxed">
+                  {activeLegalDoc.intro}
+                </p>
+                <div className="space-y-4">
+                  {activeLegalDoc.sections.map((section) => (
+                    <div
+                      key={section.heading}
+                      className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-4 space-y-1.5"
+                    >
+                      <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                        {section.heading}
+                      </h3>
+                      <p className="text-[14px] text-slate-700 dark:text-slate-200 leading-relaxed">
+                        {section.body}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="px-6 py-4 border-t border-slate-200 dark:border-slate-800 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setLegalModal(null)}
+                  className="px-4 py-2 rounded-lg bg-[#0A4D68] hover:bg-[#083D53] dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 font-semibold text-sm cursor-pointer"
+                >
+                  {lt.legal.closeLabel}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </MotionConfig>
   );
