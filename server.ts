@@ -1,9 +1,20 @@
-import express from 'express';
+import express, { type NextFunction, type Response } from 'express';
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
+import {
+  claimInitialAdminPasscode,
+  getAdminOverview,
+  getAdminPasscodeStatus,
+  issueAdminToken,
+  logAccessEvent,
+  updateAdminConfig,
+  updateUserTrialControl,
+  verifyAdminPasscode,
+  verifyAdminToken,
+} from './src/db/adminService.ts';
 import {
   clearClinicRecords,
   createAppointment,
@@ -47,14 +58,48 @@ const ai = new GoogleGenAI({
 const app = express();
 app.use(express.json({ limit: '1mb' }));
 
-async function resolveClinicContext(req: AuthRequest) {
+class TrialBlockedError extends Error {
+  trial: unknown;
+  user: unknown;
+  constructor(user: unknown, trial: unknown) {
+    super('TRIAL_EXPIRED');
+    this.user = user;
+    this.trial = trial;
+  }
+}
+
+async function resolveClinicContext(
+  req: AuthRequest,
+  options?: { recordAccess?: boolean },
+) {
   const uid = req.user!.uid;
   const email = req.user!.email ?? '';
   const name = typeof req.user!.name === 'string' ? req.user!.name : '';
-  const user = await getOrCreateUser(uid, email, name);
+  const userAgent =
+    typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : '';
+  const { user, trial } = await getOrCreateUser(uid, email, name, {
+    recordAccess: options?.recordAccess,
+    userAgent,
+  });
+  if (!trial.isAllowed) {
+    throw new TrialBlockedError(user, trial);
+  }
   const clinic = await getOrCreateClinicForUser(user.id);
-  return { user, clinic };
+  return { user, trial, clinic };
 }
+
+const requireAdminToken = (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction,
+): void => {
+  const token = req.headers['x-admin-token'];
+  if (typeof token !== 'string' || !verifyAdminToken(token, req.user!.uid)) {
+    res.status(403).json({ error: 'Admin access locked or expired' });
+    return;
+  }
+  next();
+};
 
 function parsePositiveId(raw: string | string[]): number | null {
   const val = Array.isArray(raw) ? raw[0] : raw;
@@ -68,13 +113,23 @@ app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok' });
 });
 
-// Workspace bootstrap & full sync
+// Workspace bootstrap & full sync (records session access & enforces 2-day trial)
 app.get('/api/workspace', requireAuth, async (req: AuthRequest, res) => {
   try {
-    const { user, clinic } = await resolveClinicContext(req);
+    const { user, trial, clinic } = await resolveClinicContext(req, {
+      recordAccess: true,
+    });
     const data = await getWorkspaceData(clinic.id);
-    res.json({ user, ...data });
+    res.json({ user, trial, ...data });
   } catch (error) {
+    if (error instanceof TrialBlockedError) {
+      res.status(403).json({
+        error: 'TRIAL_EXPIRED',
+        user: error.user,
+        trial: error.trial,
+      });
+      return;
+    }
     console.error('Failed to load workspace:', error);
     res.status(500).json({ error: 'Failed to load workspace data' });
   }
@@ -694,6 +749,166 @@ app.post('/api/ai/assistant', requireAuth, async (req: AuthRequest, res) => {
     res.status(500).json({ error: errMsg });
   }
 });
+
+// Administration Module Routes (Passcode-protected + Firebase Auth)
+app.get('/api/admin/status', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const status = await getAdminPasscodeStatus();
+    const token = req.headers['x-admin-token'];
+    const unlocked =
+      typeof token === 'string' && verifyAdminToken(token, req.user!.uid);
+    res.json({ ...status, unlocked });
+  } catch (error) {
+    console.error('Failed to read admin status:', error);
+    res.status(500).json({ error: 'Failed to check admin status' });
+  }
+});
+
+app.post('/api/admin/claim', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const { passcode } = req.body as { passcode?: unknown };
+    if (typeof passcode !== 'string' || passcode.trim().length < 4) {
+      res.status(400).json({ error: 'Passcode must be at least 4 characters' });
+      return;
+    }
+    const claimed = await claimInitialAdminPasscode(passcode.trim());
+    if (!claimed) {
+      res.status(409).json({ error: 'Admin passcode is already configured' });
+      return;
+    }
+    const uid = req.user!.uid;
+    const email = req.user!.email ?? '';
+    const name = typeof req.user!.name === 'string' ? req.user!.name : '';
+    const { user } = await getOrCreateUser(uid, email, name);
+    await logAccessEvent({
+      userId: user.id,
+      userEmail: user.email,
+      userName: user.displayName,
+      action: 'admin_unlock',
+      userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : '',
+    });
+    const token = issueAdminToken(uid);
+    res.json({ token });
+  } catch (error) {
+    console.error('Failed to claim admin passcode:', error);
+    res.status(500).json({ error: 'Failed to configure admin passcode' });
+  }
+});
+
+app.post('/api/admin/unlock', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const { passcode } = req.body as { passcode?: unknown };
+    if (typeof passcode !== 'string' || !passcode.trim()) {
+      res.status(400).json({ error: 'Passcode is required' });
+      return;
+    }
+    const valid = await verifyAdminPasscode(passcode.trim());
+    if (!valid) {
+      res.status(401).json({ error: 'Invalid admin passcode' });
+      return;
+    }
+    const uid = req.user!.uid;
+    const email = req.user!.email ?? '';
+    const name = typeof req.user!.name === 'string' ? req.user!.name : '';
+    const { user } = await getOrCreateUser(uid, email, name);
+    await logAccessEvent({
+      userId: user.id,
+      userEmail: user.email,
+      userName: user.displayName,
+      action: 'admin_unlock',
+      userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : '',
+    });
+    const token = issueAdminToken(uid);
+    res.json({ token });
+  } catch (error) {
+    console.error('Failed to unlock admin:', error);
+    res.status(500).json({ error: 'Failed to verify admin passcode' });
+  }
+});
+
+app.get(
+  '/api/admin/overview',
+  requireAuth,
+  requireAdminToken,
+  async (_req: AuthRequest, res) => {
+    try {
+      const overview = await getAdminOverview();
+      res.json(overview);
+    } catch (error) {
+      console.error('Failed to load admin overview:', error);
+      res.status(500).json({ error: 'Failed to load administration data' });
+    }
+  },
+);
+
+app.patch(
+  '/api/admin/settings',
+  requireAuth,
+  requireAdminToken,
+  async (req: AuthRequest, res) => {
+    try {
+      const { enforceTrialLimit, defaultTrialDays, newPasscode } = req.body as {
+        enforceTrialLimit?: unknown;
+        defaultTrialDays?: unknown;
+        newPasscode?: unknown;
+      };
+      await updateAdminConfig({
+        enforceTrialLimit:
+          typeof enforceTrialLimit === 'boolean' ? enforceTrialLimit : undefined,
+        defaultTrialDays:
+          typeof defaultTrialDays === 'number' ? defaultTrialDays : undefined,
+        newPasscode:
+          typeof newPasscode === 'string' && newPasscode.trim().length >= 4
+            ? newPasscode.trim()
+            : undefined,
+      });
+      const overview = await getAdminOverview();
+      res.json(overview);
+    } catch (error) {
+      console.error('Failed to update admin settings:', error);
+      res.status(500).json({ error: 'Failed to update admin settings' });
+    }
+  },
+);
+
+app.patch(
+  '/api/admin/users/:id/trial',
+  requireAuth,
+  requireAdminToken,
+  async (req: AuthRequest, res) => {
+    try {
+      const targetId = parsePositiveId(req.params.id);
+      if (!targetId) {
+        res.status(400).json({ error: 'Invalid user ID' });
+        return;
+      }
+      const { mode, days } = req.body as { mode?: unknown; days?: unknown };
+      if (
+        mode !== 'extend_2d' &&
+        mode !== 'exempt' &&
+        mode !== 'revoke' &&
+        mode !== 'activate'
+      ) {
+        res.status(400).json({ error: 'Invalid trial mode' });
+        return;
+      }
+      const updated = await updateUserTrialControl(
+        targetId,
+        mode,
+        typeof days === 'number' ? days : 2,
+      );
+      if (!updated) {
+        res.status(404).json({ error: 'User not found' });
+        return;
+      }
+      const overview = await getAdminOverview();
+      res.json(overview);
+    } catch (error) {
+      console.error('Failed to update user trial:', error);
+      res.status(500).json({ error: 'Failed to update user trial' });
+    }
+  },
+);
 
 async function startServer() {
   const port = Number(process.env.PORT || 3000);

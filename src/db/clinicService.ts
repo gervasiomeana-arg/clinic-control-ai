@@ -29,24 +29,125 @@ function addMonths(base: Date, months: number, dayOverride?: number): Date {
   return copy;
 }
 
+import { getTrialPolicy, logAccessEvent } from './adminService.ts';
+
 export async function getOrCreateUser(
   uid: string,
   email: string,
   displayName?: string,
+  options?: { recordAccess?: boolean; userAgent?: string; clinicName?: string },
 ) {
   try {
-    const result = await db
-      .insert(users)
-      .values({ uid, email, displayName: displayName ?? '' })
-      .onConflictDoUpdate({
-        target: users.uid,
-        set: {
+    const policy = await getTrialPolicy();
+    const now = new Date();
+    const defaultExpiresAt = new Date(
+      now.getTime() + Math.max(1, policy.defaultTrialDays) * 86400000,
+    );
+
+    const existingRows = await db
+      .select()
+      .from(users)
+      .where(eq(users.uid, uid))
+      .limit(1);
+
+    let user = existingRows[0];
+    let isNew = false;
+
+    if (!user) {
+      isNew = true;
+      const inserted = await db
+        .insert(users)
+        .values({
+          uid,
           email,
-          ...(displayName ? { displayName } : {}),
-        },
-      })
-      .returning();
-    return result[0];
+          displayName: displayName ?? '',
+          trialStartedAt: now,
+          trialExpiresAt: defaultExpiresAt,
+          trialStatus: 'active',
+          lastAccessAt: now,
+          accessCount: 1,
+        })
+        .onConflictDoUpdate({
+          target: users.uid,
+          set: {
+            email,
+            ...(displayName ? { displayName } : {}),
+          },
+        })
+        .returning();
+      user = inserted[0];
+    } else {
+      const updates: Record<string, unknown> = {
+        email,
+        ...(displayName ? { displayName } : {}),
+      };
+      // Heal rows created before trial columns existed
+      if (user.trialExpiresAt.getTime() <= user.trialStartedAt.getTime() && user.trialStatus === 'active') {
+        updates.trialExpiresAt = new Date(
+          user.trialStartedAt.getTime() + Math.max(1, policy.defaultTrialDays) * 86400000,
+        );
+      }
+
+      const minutesSinceLast = (now.getTime() - user.lastAccessAt.getTime()) / 60000;
+      const shouldIncrement = Boolean(options?.recordAccess && minutesSinceLast >= 10);
+
+      if (shouldIncrement) {
+        updates.lastAccessAt = now;
+        updates.accessCount = user.accessCount + 1;
+      }
+
+      const updated = await db
+        .update(users)
+        .set(updates)
+        .where(eq(users.id, user.id))
+        .returning();
+      user = updated[0];
+
+      if (shouldIncrement) {
+        await logAccessEvent({
+          userId: user.id,
+          userEmail: user.email,
+          userName: user.displayName,
+          clinicName: options?.clinicName,
+          action: 'app_access',
+          userAgent: options?.userAgent,
+        });
+      }
+    }
+
+    if (isNew) {
+      await logAccessEvent({
+        userId: user.id,
+        userEmail: user.email,
+        userName: user.displayName,
+        clinicName: options?.clinicName,
+        action: 'trial_started',
+        userAgent: options?.userAgent,
+      });
+    }
+
+    const expiresMs = user.trialExpiresAt.getTime();
+    const remainingMs = Math.max(0, expiresMs - now.getTime());
+    const isAllowed =
+      user.trialStatus === 'revoked'
+        ? false
+        : user.trialStatus === 'exempt'
+          ? true
+          : !policy.enforceTrialLimit
+            ? true
+            : expiresMs > now.getTime();
+
+    const trial = {
+      startedAt: user.trialStartedAt.toISOString(),
+      expiresAt: user.trialExpiresAt.toISOString(),
+      status: user.trialStatus,
+      enforceTrialLimit: policy.enforceTrialLimit,
+      defaultTrialDays: policy.defaultTrialDays,
+      isAllowed,
+      remainingMs,
+    };
+
+    return { user, trial };
   } catch (error) {
     console.error('Database user upsert failed:', error);
     throw new Error('Database operation failed. Please try again later.', {

@@ -13,6 +13,7 @@ import {
   Moon,
   RefreshCw,
   Settings,
+  Shield,
   Stethoscope,
   Sun,
   Users,
@@ -22,10 +23,16 @@ import { auth, authFetch, logOut } from './lib/firebase.ts';
 import type {
   AppLanguage,
   Clinic,
+  TrialInfo,
   WorkspacePayload,
 } from './types/clinic.ts';
 import { LANGUAGE_META, TRANSLATIONS } from './i18n/translations.ts';
-import { CURRENCIES } from './i18n/formatters.ts';
+import { ADMIN_TRANSLATIONS } from './i18n/adminTranslations.ts';
+import {
+  CURRENCIES,
+  formatDateTimeLocalized,
+  formatRemainingDuration,
+} from './i18n/formatters.ts';
 import { BrandLogo } from './components/BrandLogo.tsx';
 import { AuthGate } from './components/AuthGate.tsx';
 import { DashboardView } from './components/DashboardView.tsx';
@@ -35,6 +42,7 @@ import { TeamRoomsView } from './components/TeamRoomsView.tsx';
 import { FinanceView } from './components/FinanceView.tsx';
 import { AiAssistantView } from './components/AiAssistantView.tsx';
 import { SettingsView } from './components/SettingsView.tsx';
+import { AdminView } from './components/AdminView.tsx';
 
 type NavTab =
   | 'dashboard'
@@ -43,7 +51,8 @@ type NavTab =
   | 'teamRooms'
   | 'finance'
   | 'aiAssistant'
-  | 'settings';
+  | 'settings'
+  | 'administration';
 
 export default function App() {
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
@@ -70,6 +79,8 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [workspace, setWorkspace] = useState<WorkspacePayload | null>(null);
+  const [trialBlocked, setTrialBlocked] = useState<TrialInfo | null>(null);
+  const [adminToken, setAdminToken] = useState<string | null>(null);
   const [loadingWorkspace, setLoadingWorkspace] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [avatarFailed, setAvatarFailed] = useState(false);
@@ -95,6 +106,8 @@ export default function App() {
       setAuthReady(true);
       if (!user) {
         setWorkspace(null);
+        setTrialBlocked(null);
+        setAdminToken(null);
       }
     });
     return unsub;
@@ -106,10 +119,22 @@ export default function App() {
     setErrorBanner(null);
     try {
       const res = await authFetch('/api/workspace');
+      if (res.status === 403) {
+        const errBody = (await res.json().catch(() => ({}))) as {
+          error?: string;
+          trial?: TrialInfo;
+        };
+        if (errBody.error === 'TRIAL_EXPIRED' && errBody.trial) {
+          setWorkspace(null);
+          setTrialBlocked(errBody.trial);
+          return;
+        }
+      }
       if (!res.ok) {
         throw new Error('Failed to load workspace');
       }
       const data = (await res.json()) as WorkspacePayload;
+      setTrialBlocked(null);
       setWorkspace(data);
       if (data.clinic?.language && data.clinic.language in TRANSLATIONS) {
         setLanguage(data.clinic.language as AppLanguage);
@@ -129,6 +154,7 @@ export default function App() {
   }, [authReady, firebaseUser, fetchWorkspace]);
 
   const t = TRANSLATIONS[language];
+  const at = ADMIN_TRANSLATIONS[language];
 
   const handleLanguageSwitch = async (nextLang: AppLanguage) => {
     setLanguage(nextLang);
@@ -213,6 +239,7 @@ export default function App() {
     { id: 'finance', label: t.nav.finance, icon: CircleDollarSign },
     { id: 'aiAssistant', label: t.nav.aiAssistant, icon: Bot },
     { id: 'settings', label: t.nav.settings, icon: Settings },
+    { id: 'administration', label: at.navLabel, icon: Shield },
   ];
 
   const clinic = workspace?.clinic;
@@ -445,6 +472,81 @@ export default function App() {
             </div>
           )}
 
+          {workspace?.trial &&
+            workspace.trial.enforceTrialLimit &&
+            workspace.trial.status === 'active' &&
+            activeTab !== 'administration' && (
+              <div className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs text-slate-600 dark:text-slate-300 flex items-center justify-between gap-4">
+                <span>
+                  {at.trialBannerPrefix}{' '}
+                  <strong className="font-mono tabular-nums text-[#0A4D68] dark:text-emerald-400">
+                    {formatRemainingDuration(workspace.trial.remainingMs, {
+                      days: at.daysUnit,
+                      hours: at.hoursUnit,
+                      minutes: at.minutesUnit,
+                    })}
+                  </strong>
+                </span>
+                <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400 hidden sm:inline">
+                  {at.expiresCol}:{' '}
+                  {formatDateTimeLocalized(
+                    workspace.trial.expiresAt,
+                    language,
+                    workspace.clinic.country,
+                  )}
+                </span>
+              </div>
+            )}
+
+          {trialBlocked && activeTab !== 'administration' && (
+            <div className="max-w-lg mx-auto py-12">
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
+                <div className="space-y-2">
+                  <h1 className="font-display text-xl font-bold text-slate-900 dark:text-slate-50">
+                    {at.trialExpiredTitle}
+                  </h1>
+                  <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                    {at.trialExpiredSubtitle}
+                  </p>
+                </div>
+                <div className="border-t border-b border-slate-200 dark:border-slate-800 py-3 space-y-1.5 text-xs">
+                  <div className="flex justify-between">
+                    <span className="text-slate-500 dark:text-slate-400">
+                      {at.trialStartedLabel}
+                    </span>
+                    <span className="font-mono tabular-nums text-slate-800 dark:text-slate-200">
+                      {formatDateTimeLocalized(trialBlocked.startedAt, language)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500 dark:text-slate-400">
+                      {at.trialExpiredLabel}
+                    </span>
+                    <span className="font-mono tabular-nums text-rose-600 dark:text-rose-400">
+                      {formatDateTimeLocalized(trialBlocked.expiresAt, language)}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    onClick={() => logOut()}
+                    className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer"
+                  >
+                    {t.auth.signOut}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('administration')}
+                    className="px-4 py-2 rounded-lg bg-[#0A4D68] hover:bg-[#083D53] text-white text-xs font-medium cursor-pointer"
+                  >
+                    {at.trialGoToAdmin}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
           {workspace && activeTab === 'dashboard' && (
             <DashboardView
               clinic={workspace.clinic}
@@ -569,6 +671,16 @@ export default function App() {
               }}
               onResetDemo={() => apiMutate('/api/clinic/reset-demo', 'POST')}
               onClearData={() => apiMutate('/api/clinic/clear-data', 'POST')}
+            />
+          )}
+
+          {activeTab === 'administration' && (
+            <AdminView
+              language={language}
+              country={workspace?.clinic.country}
+              adminToken={adminToken}
+              onAdminTokenChange={setAdminToken}
+              onTrialsUpdated={() => fetchWorkspace()}
             />
           )}
         </main>

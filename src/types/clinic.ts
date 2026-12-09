@@ -43,6 +43,50 @@ export type ExpenseCategory =
   | 'utilities'
   | 'services';
 
+export type TrialStatus = 'active' | 'exempt' | 'revoked';
+
+export interface TrialInfo {
+  startedAt: string;
+  expiresAt: string;
+  status: TrialStatus | string;
+  enforceTrialLimit: boolean;
+  defaultTrialDays: number;
+  isAllowed: boolean;
+  remainingMs: number;
+}
+
+export interface AdminUserRecord {
+  id: number;
+  uid: string;
+  email: string;
+  displayName: string | null;
+  trialStartedAt: string;
+  trialExpiresAt: string;
+  trialStatus: TrialStatus | string;
+  lastAccessAt: string;
+  accessCount: number;
+  clinicName: string | null;
+}
+
+export interface AccessLogRecord {
+  id: number;
+  userId: number;
+  userEmail: string;
+  userName: string | null;
+  clinicName: string | null;
+  action: string;
+  userAgent: string | null;
+  accessedAt: string;
+}
+
+export interface AdminOverviewPayload {
+  enforceTrialLimit: boolean;
+  defaultTrialDays: number;
+  hasEnvPasscode: boolean;
+  users: AdminUserRecord[];
+  accessLogs: AccessLogRecord[];
+}
+
 export interface Clinic {
   id: number;
   ownerUserId: number;
@@ -136,6 +180,7 @@ export interface WorkspacePayload {
     email: string;
     displayName: string | null;
   };
+  trial: TrialInfo;
   clinic: Clinic;
   professionals: Professional[];
   rooms: Room[];

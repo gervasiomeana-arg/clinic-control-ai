@@ -118,3 +118,36 @@ export function getTodayYMD(): string {
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
 }
+
+export function formatDateTimeLocalized(
+  isoString: string,
+  language: AppLanguage,
+  country?: string,
+): string {
+  if (!isoString) return '—';
+  const dt = new Date(isoString);
+  if (Number.isNaN(dt.getTime())) return isoString;
+  const locale = resolveLocale(language, country);
+  return new Intl.DateTimeFormat(locale, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(dt);
+}
+
+export function formatRemainingDuration(
+  ms: number,
+  units: { days: string; hours: string; minutes: string },
+): string {
+  if (ms <= 0) return `0${units.minutes}`;
+  const totalMinutes = Math.floor(ms / 60000);
+  const days = Math.floor(totalMinutes / (60 * 24));
+  const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
+  const mins = totalMinutes % 60;
+  if (days > 0) return `${days}${units.days} ${hours}${units.hours}`;
+  if (hours > 0) return `${hours}${units.hours} ${mins}${units.minutes}`;
+  return `${mins}${units.minutes}`;
+}
+

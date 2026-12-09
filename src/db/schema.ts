@@ -14,7 +14,34 @@ export const users = pgTable('users', {
   uid: text('uid').notNull().unique(),
   email: text('email').notNull(),
   displayName: text('display_name').default(''),
+  trialStartedAt: timestamp('trial_started_at').defaultNow().notNull(),
+  trialExpiresAt: timestamp('trial_expires_at').defaultNow().notNull(),
+  trialStatus: text('trial_status').notNull().default('active'), // active | exempt | revoked
+  lastAccessAt: timestamp('last_access_at').defaultNow().notNull(),
+  accessCount: integer('access_count').notNull().default(1),
   createdAt: timestamp('created_at').defaultNow(),
+});
+
+export const adminSettings = pgTable('admin_settings', {
+  id: serial('id').primaryKey(),
+  passcodeHash: text('passcode_hash').notNull(),
+  passcodeSalt: text('passcode_salt').notNull(),
+  defaultTrialDays: integer('default_trial_days').notNull().default(2),
+  enforceTrialLimit: boolean('enforce_trial_limit').notNull().default(true),
+  updatedAt: timestamp('updated_at').defaultNow(),
+});
+
+export const accessLogs = pgTable('access_logs', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id')
+    .references(() => users.id, { onDelete: 'cascade' })
+    .notNull(),
+  userEmail: text('user_email').notNull(),
+  userName: text('user_name').default(''),
+  clinicName: text('clinic_name').default(''),
+  action: text('action').notNull().default('app_access'), // app_access | trial_started | admin_unlock | trial_extended | trial_revoked | trial_exempt
+  userAgent: text('user_agent').default(''),
+  accessedAt: timestamp('accessed_at').defaultNow().notNull(),
 });
 
 export const clinics = pgTable('clinics', {
@@ -135,6 +162,14 @@ export const expenses = pgTable('expenses', {
 
 export const usersRelations = relations(users, ({ many }) => ({
   clinics: many(clinics),
+  accessLogs: many(accessLogs),
+}));
+
+export const accessLogsRelations = relations(accessLogs, ({ one }) => ({
+  user: one(users, {
+    fields: [accessLogs.userId],
+    references: [users.id],
+  }),
 }));
 
 export const clinicsRelations = relations(clinics, ({ one, many }) => ({

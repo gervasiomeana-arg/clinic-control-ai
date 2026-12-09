@@ -3,6 +3,7 @@
   "appId": "1:870931912224:web:91578ffa6fd8ecd8ad4e45",
   "apiKey": "AIzaSyBFY5l6FYwKVrSQqyL33JN8KPU9NbTGMkE",
   "authDomain": "gen-lang-client-0958943545.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-cliniccontrolai-99c6c933-d38c-4b19-b014-c818c919a992",
   "storageBucket": "gen-lang-client-0958943545.firebasestorage.app",
   "messagingSenderId": "870931912224",
   "measurementId": "",
